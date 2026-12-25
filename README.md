@@ -155,7 +155,7 @@ python bass_splitter.py          run without a window, stop with Ctrl+C
 
 ## License
 
-[MIT](LICENSE). The icon was made by the author.
+[MIT](LICENSE).
 
 BassSplitter uses these libraries, which are also part of the `.exe` and have
 their own licenses: [NumPy](https://github.com/numpy/numpy),
