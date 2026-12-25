@@ -23,6 +23,7 @@ MAX_GAIN = 12
 
 CUSTOM = "Custom"     # the own setting, kept while a preset is used
 PRESETS = {
+    "Flat": [0] * len(BANDS),
     "Speech": [-12, -12, -8, -5, -3, -1, -2, 1, 4, 4, 0, -2],
     "Music": [2, 2, 2, 1, 0, -1, -1, -1, 0, 1, 2, 2],
     "Film": [3, 3, 3, 2, 0, 0, 0, 0, 2, 3, 1, 1],

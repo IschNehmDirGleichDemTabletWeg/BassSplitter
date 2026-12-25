@@ -41,7 +41,7 @@ DEFAULTS = {
     "autostart_devices": False,
     "start_delay_30s": False,
     "eq_on": False,
-    "eq_preset": "Custom",
+    "eq_preset": "Flat",
     "eq_gains": [0] * len(eq.BANDS),
     "eq_presets": {},
 }

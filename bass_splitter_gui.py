@@ -425,7 +425,7 @@ class Window:
         for label, gain in zip(self.eq_values, self.eq_gains()):
             label.configure(text="%+d" % gain if gain else "0")
         own = self.cfg["eq_presets"]
-        names = [eq.CUSTOM] + list(eq.PRESETS) + sorted(own, key=str.lower)
+        names = list(eq.PRESETS) + [eq.CUSTOM] + sorted(own, key=str.lower)
         preset = self.cfg["eq_preset"]
         self.eq_preset.configure(values=names)
         self.eq_preset.set(preset if preset in names else eq.CUSTOM)

@@ -105,7 +105,7 @@ virtual sound card is needed.
 2. Start BassSplitter, tick **On** and choose a preset or move the sliders.
 
 - Bands: 31, 63, 90, 125, 250, 500, 800, 1k, 2k, 4k, 8k and 16k Hz, +/- 12 dB.
-- Presets: Speech, Music and Film. As soon as you move a slider, the setting
+- Presets: Flat (all sliders at 0), Speech, Music and Film. As soon as you move a slider, the setting
   becomes **Custom**. It is saved and comes back whenever you choose Custom.
 - **Save** stores the current sliders under a name of your choice, **Delete**
   removes the chosen preset. The built-in presets cannot be changed.
