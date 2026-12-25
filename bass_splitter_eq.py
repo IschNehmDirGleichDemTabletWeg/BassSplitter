@@ -73,8 +73,6 @@ def file_text(on, gains, device_id, name):
     lines = ["# Written by BassSplitter, changes made here get lost"]
     if on and device_id and any(gains):
         lines.append("Device: " + device_pattern(device_id, name))
-        # Turn everything down by the highest boost, so that nothing clips
-        lines.append("Preamp: %.1f dB" % (0.0 - max(0, *gains)))
         lines.append("GraphicEQ: " + "; ".join(
             "%d %.1f" % (freq, gain) for gain, (_label, freq) in zip(gains, BANDS)))
         lines.append("Device: all")

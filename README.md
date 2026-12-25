@@ -198,6 +198,12 @@ python bass_splitter.py          run without a window, stop with Ctrl+C
 
 ## Changelog
 
+### v1.2.1
+
+- Changed: the equalizer no longer turns the whole signal down when you boost a band
+- New: Flat preset, also the default
+- New: all automatic functions are listed in this README
+
 ### v1.2
 
 - New: 12 equalizer bands instead of 5, Custom settings are converted
