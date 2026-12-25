@@ -109,13 +109,35 @@ virtual sound card is needed.
   becomes **Custom**. It is saved and comes back whenever you choose Custom.
 - **Save** stores the current sliders under a name of your choice, **Delete**
   removes the chosen preset. The built-in presets cannot be changed.
-- Boosts turn the whole signal down a little, so that nothing clips.
+- The sliders do exactly what they show. Nothing is turned down automatically, so
+  large boosts can clip with loud music.
 - The equalizer also changes the bass on LOW, because BassSplitter hears HIGH
   after Equalizer APO.
 - It works without pressing Start, and it is switched off when you quit.
 - BassSplitter writes `bass_splitter.txt` into the Equalizer APO config folder and
   adds one `Include` line to `config.txt`, after making a backup copy.
 - Do not use it together with Peace, otherwise two equalizers add up.
+
+## What BassSplitter does by itself
+
+No hidden surprises. These are all the automatic functions that change the sound:
+
+| Function | What it does | Affects |
+|---|---|---|
+| Limiter | Holds peaks at -0.2 dBFS, at any level setting | LOW |
+| Soft start | After every start, LOW rises from -30 dB to your level within 2 seconds | LOW |
+| Sync | After a hiccup, LOW plays up to 5 % faster or slower for a moment to catch up | LOW |
+| Equalizer reset | Sets the equalizer to neutral when you quit | HIGH and LOW |
+
+These do not change the sound:
+
+- Settings are saved as soon as you change them.
+- Lost devices are searched for every 3 seconds (`reconnect_seconds`).
+- With **Autostart devices**, missing devices are searched for up to 30 seconds.
+- A faulty `config.json` is renamed to `config.json.bak`, and BassSplitter starts
+  with default settings.
+
+HIGH is only changed by the equalizer, and only by what the sliders show.
 
 ## Start with Windows
 
