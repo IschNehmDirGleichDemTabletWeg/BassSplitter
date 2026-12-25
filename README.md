@@ -24,6 +24,7 @@ Apps --> HIGH device (soundbar, full sound, untouched)
 - Cutoff, level and delay can be changed while music is playing
 - 24 dB/octave low-pass (Linkwitz-Riley)
 - Up to 10 dB of extra gain with a limiter against clipping
+- Optional 5 band equalizer with presets (needs Equalizer APO, Windows only)
 - Soft start: the bass fades in from -30 dB within 2 seconds
 - Keeps LOW in step with HIGH and catches up after short hiccups
 - Reconnects by itself when a device disappears and comes back
@@ -92,6 +93,27 @@ false positives for programs packed with PyInstaller.
 
 Above 0 dB a limiter kicks in on loud bass, so the output never clips.
 
+## Equalizer (optional, Windows only)
+
+BassSplitter only listens to HIGH, so it cannot change its sound by itself. If
+[Equalizer APO](https://sourceforge.net/projects/equalizerapo/) is installed, an
+equalizer section appears in the window and Equalizer APO does the work. No
+virtual sound card is needed.
+
+1. Install Equalizer APO, tick your **HIGH** device in its *Device Selector* and
+   restart Windows. Do not tick the LOW device.
+2. Start BassSplitter, tick **On** and choose a preset or move the sliders.
+
+- Presets: Speech, Music and Film. As soon as you move a slider, the setting
+  becomes **Custom**. It is saved and comes back whenever you choose Custom.
+- Boosts turn the whole signal down a little, so that nothing clips.
+- The equalizer also changes the bass on LOW, because BassSplitter hears HIGH
+  after Equalizer APO.
+- It works without pressing Start, and it is switched off when you quit.
+- BassSplitter writes `bass_splitter.txt` into the Equalizer APO config folder and
+  adds one `Include` line to `config.txt`, after making a backup copy.
+- Do not use it together with Peace, otherwise two equalizers add up.
+
 ## Start with Windows
 
 Tick **Start minimized** and **Autostart devices**, then run this in PowerShell
@@ -119,6 +141,9 @@ something in the window. These settings can only be changed in the file:
 | `samplerate` | 48000 | Sample rate in Hz |
 | `blocksize` | 480 | Samples per processing step |
 
+The equalizer is stored as `eq_on`, `eq_preset` and `eq_gains` (your Custom
+values for 100, 250, 1k, 3.5k and 10k Hz in dB).
+
 `source` is the HIGH device and `target` the LOW device. A part of the device
 name is enough, as long as only one device matches.
 
@@ -143,11 +168,16 @@ python bass_splitter.py          run without a window, stop with Ctrl+C
 ## Good to know
 
 - HIGH always keeps its full sound, BassSplitter does not remove the bass there.
-- Equalizers that cut the bass on HIGH may also reduce the bass on LOW.
 - `soundcard` is pinned to version 0.4.6, because BassSplitter works around a
   playback bug in the Windows part of exactly that version.
 
 ## Changelog
+
+### v1.1
+
+- New: 5 band equalizer with presets (needs Equalizer APO, Windows only)
+- New: level up to +10 dB, with a limiter against clipping
+- Removed the note about restarting the music, HIGH and LOW stay in sync
 
 ### v1.0
 

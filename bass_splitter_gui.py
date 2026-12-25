@@ -5,11 +5,13 @@ HIGH is the device Windows / Linux already plays on. It is only listened to
 and keeps its full sound. LOW gets everything below the cutoff frequency.
 The icon is always in the system tray. Minimizing hides the window there,
 a click on the icon brings it back.
+The equalizer is only there if Equalizer APO is installed.
 "Start minimized" begins hidden in the tray, "Autostart devices" starts the
 sound by itself, on request 30 seconds later ("30s start delay").
 """
 
 import base64
+import copy
 import io
 import json
 import os
@@ -22,6 +24,7 @@ from pathlib import Path
 from tkinter import ttk
 
 import bass_splitter as engine
+import bass_splitter_eq as eq
 
 # setting, label, minimum, maximum, unit
 SLIDERS = (
@@ -165,6 +168,8 @@ class Window:
         self.names = {}       # device id -> device name
         self.save_job = None
         self.poll_job = None
+        self.eq_job = None
+        self.eq_folder = eq.apo_folder()
         self.status = tk.StringVar(value="Looking for audio devices ...")
         self.cfg = self.read_config()
         hidden = self.cfg["start_minimized"]
@@ -212,7 +217,7 @@ class Window:
         try:
             cfg = engine.load_config(self.path)
         except engine.ConfigError as err:
-            cfg = dict(engine.DEFAULTS)
+            cfg = copy.deepcopy(engine.DEFAULTS)
             if self.path.exists():
                 # Keep the broken file, the next save would overwrite it
                 backup = self.path.with_name("config.json.bak")
@@ -279,8 +284,11 @@ class Window:
             self.check_widgets[key] = widget
         self.update_delay_check()
 
+        if self.eq_folder:
+            self.build_equalizer(frame)
+
         buttons = ttk.Frame(frame)
-        buttons.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(10, 6))
+        buttons.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(10, 6))
         self.start_button = ttk.Button(buttons, text="Start", command=self.toggle,
                                        state="disabled")
         self.start_button.pack(side="left")
@@ -289,11 +297,39 @@ class Window:
         self.refresh_button.pack(side="left", padx=8)
 
         ttk.Label(frame, textvariable=self.status, wraplength=430,
-                  justify="left").grid(row=7, column=0, columnspan=3, sticky="w")
-        ttk.Separator(frame).grid(row=8, column=0, columnspan=3, sticky="ew",
+                  justify="left").grid(row=8, column=0, columnspan=3, sticky="w")
+        ttk.Separator(frame).grid(row=9, column=0, columnspan=3, sticky="ew",
                                   pady=(10, 6))
         ttk.Label(frame, text=HINT, wraplength=430, justify="left").grid(
-            row=9, column=0, columnspan=3, sticky="w")
+            row=10, column=0, columnspan=3, sticky="w")
+
+    def build_equalizer(self, frame):
+        box = ttk.LabelFrame(frame, text="Equalizer", padding=(10, 4, 10, 8))
+        box.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(8, 4))
+
+        self.eq_on = tk.BooleanVar(value=self.cfg["eq_on"])
+        ttk.Checkbutton(box, text="On", variable=self.eq_on,
+                        command=self.eq_changed).grid(row=0, column=0, sticky="w")
+        self.eq_preset = ttk.Combobox(box, state="readonly", width=12,
+                                      values=[eq.CUSTOM] + list(eq.PRESETS))
+        self.eq_preset.grid(row=0, column=1, columnspan=4, sticky="e", pady=(0, 6))
+        self.eq_preset.bind("<<ComboboxSelected>>", self.eq_preset_chosen)
+
+        self.eq_scales = []
+        self.eq_values = []
+        for number, band in enumerate(eq.BANDS):
+            box.columnconfigure(number, weight=1, uniform="bands")
+            value = ttk.Label(box, anchor="center")
+            value.grid(row=1, column=number)
+            scale = ttk.Scale(box, orient="vertical", length=100,
+                              from_=eq.MAX_GAIN, to=-eq.MAX_GAIN)
+            scale.set(self.eq_gains()[number])
+            scale.configure(command=lambda v, n=number: self.eq_moved(n, v))
+            scale.grid(row=2, column=number)
+            ttk.Label(box, text=band[0], anchor="center").grid(row=3, column=number)
+            self.eq_scales.append(scale)
+            self.eq_values.append(value)
+        self.eq_show()
 
     def center(self):
         """Put the window in the middle of the main screen."""
@@ -336,6 +372,7 @@ class Window:
         unique = sum(name.lower() in n.lower() for n in self.names.values()) == 1
         self.cfg[key] = name if unique else device
         self.save_soon()
+        self.eq_soon()
         if self.running:
             self.start()
 
@@ -361,9 +398,59 @@ class Window:
                     self.device_chosen(key)
             else:
                 box.set("")
+        self.eq_soon()
         self.status.set(self.config_problem or "Ready.")
         self.config_problem = None
         self.set_running(False)
+
+    # ---- equalizer ----
+
+    def eq_gains(self):
+        """The values in use: those of the preset, or the own ones."""
+        return eq.PRESETS.get(self.cfg["eq_preset"], self.cfg["eq_gains"])
+
+    def eq_show(self):
+        for label, gain in zip(self.eq_values, self.eq_gains()):
+            label.configure(text="%+d" % gain if gain else "0")
+        preset = self.cfg["eq_preset"]
+        self.eq_preset.set(preset if preset in eq.PRESETS else eq.CUSTOM)
+
+    def eq_moved(self, number, value):
+        gain = int(round(float(value)))
+        if gain != self.eq_gains()[number]:
+            # Moving a slider always means: this is my own setting now
+            gains = list(self.eq_gains())
+            gains[number] = gain
+            self.cfg["eq_gains"] = gains
+            self.cfg["eq_preset"] = eq.CUSTOM
+            self.eq_changed()
+
+    def eq_preset_chosen(self, _event):
+        self.eq_preset.selection_clear()
+        self.cfg["eq_preset"] = self.eq_preset.get()
+        for scale, gain in zip(self.eq_scales, self.eq_gains()):
+            scale.set(gain)
+        self.eq_changed()
+
+    def eq_changed(self):
+        self.cfg["eq_on"] = self.eq_on.get()
+        self.eq_show()
+        self.save_soon()
+        self.eq_soon()
+
+    def eq_soon(self):
+        """Write shortly after the last movement, not for every pixel."""
+        if self.eq_folder and not self.eq_job:
+            self.eq_job = self.root.after(150, self.eq_apply)
+
+    def eq_apply(self, on=None):
+        self.eq_job = None
+        device = self.labels.get(self.boxes["source"].get())
+        try:
+            eq.apply(self.eq_folder, self.cfg["eq_on"] if on is None else on,
+                     self.eq_gains(), device, self.names.get(device, ""))
+        except OSError as err:
+            self.status.set("Equalizer APO settings not written: %s" % err)
 
     # ---- autostart ----
 
@@ -497,6 +584,10 @@ class Window:
         if self.save_job:
             self.root.after_cancel(self.save_job)
             self.save()
+        if self.eq_folder:
+            if self.eq_job:
+                self.root.after_cancel(self.eq_job)
+            self.eq_apply(on=False)  # leave the sound as it was
         self.audio.send("quit")
         self.audio.join(timeout=2)
         self.tray.close()

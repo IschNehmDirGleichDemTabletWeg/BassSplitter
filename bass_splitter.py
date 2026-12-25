@@ -13,6 +13,7 @@ Usage:
 """
 
 import argparse
+import copy
 import json
 import sys
 import threading
@@ -37,6 +38,9 @@ DEFAULTS = {
     "start_minimized": False,
     "autostart_devices": False,
     "start_delay_30s": False,
+    "eq_on": False,
+    "eq_preset": "Custom",
+    "eq_gains": [0, 0, 0, 0, 0],
 }
 
 SILENCE = 1e-6        # about -120 dB
@@ -255,7 +259,7 @@ def load_backend():
 
 
 def load_config(path):
-    cfg = dict(DEFAULTS)
+    cfg = copy.deepcopy(DEFAULTS)
     try:
         # utf-8-sig also accepts files saved with a BOM by Windows editors
         user = json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -273,7 +277,10 @@ def load_config(path):
 
     for key, default in DEFAULTS.items():
         value = cfg[key]
-        if isinstance(default, (bool, str)):
+        if key == "eq_gains":
+            valid = (isinstance(value, list) and len(value) == len(default)
+                     and all(type(v) in (int, float) and abs(v) <= 12 for v in value))
+        elif isinstance(default, (bool, str)):
             valid = isinstance(value, type(default))
         else:
             valid = isinstance(value, (int, float)) and not isinstance(value, bool)
