@@ -44,6 +44,8 @@ IDLE_AFTER_SECONDS = 0.1
 MAX_DELAY_MS = 2000
 RAMP_SECONDS = 2.0    # soft start, so that running music does not bang in
 RAMP_FROM_DB = -30.0
+LIMIT = 0.98          # highest output, 1.0 is full scale
+LIMIT_RELEASE = 0.3   # seconds until the limiter lets go again
 
 
 class ConfigError(Exception):
@@ -74,6 +76,7 @@ class BassProcessor:
         self.delay = self._wanted_delay()
         self.history = np.zeros(int(MAX_DELAY_MS * self.rate / 1000)
                                 + cfg["blocksize"])
+        self.limiter = Limiter(self.rate)
         self.pos = 0
         self.quiet_samples = len(self.history)
 
@@ -130,12 +133,32 @@ class BassProcessor:
             self.delay = delay
         self.pos = (self.pos + count) % size
 
-        out = np.clip(out, -1.0, 1.0)
+        out = self.limiter.process(out)
         return np.column_stack([out, out]).astype(np.float32)
 
     def is_silent(self):
         """True if nothing is audible now and nothing waits in the delay."""
         return self.quiet_samples > self.delay + IDLE_AFTER_SECONDS * self.rate
+
+
+class Limiter:
+    """Turns loud passages down instead of cutting off their peaks.
+
+    The envelope jumps up with every peak and then falls slowly, so the
+    following waves keep their shape. Quieter sound passes unchanged.
+    """
+
+    def __init__(self, rate):
+        self.fall = np.exp(-1.0 / (LIMIT_RELEASE * rate))
+        self.envelope = 0.0
+
+    def process(self, samples):
+        # envelope[n] = max(level[n], envelope[n-1] * fall), without a loop
+        falling = self.fall ** np.arange(1, len(samples) + 1)
+        highest = np.maximum.accumulate(np.abs(samples) / falling)
+        envelope = np.maximum(highest, self.envelope) * falling
+        self.envelope = envelope[-1]
+        return samples * (LIMIT / np.maximum(envelope, LIMIT))
 
 
 class LatencyKeeper:

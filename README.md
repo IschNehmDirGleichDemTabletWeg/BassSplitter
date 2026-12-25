@@ -2,7 +2,7 @@
 
 Turn any second audio output into a subwoofer channel.
 
-<img width="462" height="396" alt="grafik" src="https://github.com/user-attachments/assets/1752c1e0-3c5e-4b8f-affa-7100c1a4c387" />
+<img width="462" height="396" alt="BassSplitter window" src="https://github.com/user-attachments/assets/1752c1e0-3c5e-4b8f-affa-7100c1a4c387" />
 
 BassSplitter listens to the device your computer is playing on, filters out
 everything above an adjustable cutoff frequency and sends the remaining bass to
@@ -23,6 +23,7 @@ Apps --> HIGH device (soundbar, full sound, untouched)
 - Two dropdowns: **HIGH** (main device) and **LOW** (subwoofer)
 - Cutoff, level and delay can be changed while music is playing
 - 24 dB/octave low-pass (Linkwitz-Riley)
+- Up to 10 dB of extra gain with a limiter against clipping
 - Soft start: the bass fades in from -30 dB within 2 seconds
 - Keeps LOW in step with HIGH and catches up after short hiccups
 - Reconnects by itself when a device disappears and comes back
@@ -82,15 +83,14 @@ false positives for programs packed with PyInstaller.
 | Control | Range | Meaning |
 |---|---|---|
 | Cutoff | 40 - 250 Hz | Everything above is removed from LOW |
-| Level | -40 - 0 dB | Volume of LOW |
+| Level | -40 - +10 dB | Volume of LOW, a limiter prevents clipping |
 | Delay | 0 - 200 ms | Plays LOW later, if the bass arrives before HIGH |
 | Invert phase | on / off | Try both, keep the one with more bass at your seat |
 | Start minimized | on / off | Start hidden in the system tray |
 | Autostart devices | on / off | Start the sound together with the program |
 | 30s start delay | on / off | Wait 30 seconds before the autostart |
 
-If you change something while music is playing, stop and restart the music or
-video if HIGH and LOW are out of sync afterwards.
+Above 0 dB a limiter kicks in on loud bass, so the output never clips.
 
 ## Start with Windows
 

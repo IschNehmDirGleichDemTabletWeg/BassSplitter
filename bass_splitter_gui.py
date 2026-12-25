@@ -26,7 +26,7 @@ import bass_splitter as engine
 # setting, label, minimum, maximum, unit
 SLIDERS = (
     ("cutoff_hz", "Cutoff", 40, 250, "Hz"),
-    ("gain_db", "Level", -40, 0, "dB"),
+    ("gain_db", "Level", -40, 10, "dB"),
     ("delay_ms", "Delay", 0, 200, "ms"),
 )
 
@@ -37,8 +37,7 @@ CHECKS = (
     ("start_delay_30s", "30s start delay"),
 )
 
-HINT = ("Note: If you change something while music is playing, please stop and "
-        "restart the music / video, otherwise HIGH and LOW may be out of sync.")
+HINT = "Note: Above 0 dB a limiter kicks in when the bass gets too loud."
 
 MIN_WIDTH = 460
 TITLE_BAR = 30       # rough height, only used for centering
