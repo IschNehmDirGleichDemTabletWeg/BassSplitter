@@ -24,6 +24,8 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import butter, sosfilt
 
+import bass_splitter_eq as eq
+
 DEFAULTS = {
     "source": "",
     "target": "",
@@ -40,7 +42,8 @@ DEFAULTS = {
     "start_delay_30s": False,
     "eq_on": False,
     "eq_preset": "Custom",
-    "eq_gains": [0, 0, 0, 0, 0],
+    "eq_gains": [0] * len(eq.BANDS),
+    "eq_presets": {},
 }
 
 SILENCE = 1e-6        # about -120 dB
@@ -274,12 +277,18 @@ def load_config(path):
     if unknown:
         raise ConfigError("Unknown setting(s): %s" % ", ".join(unknown))
     cfg.update(user)
+    old = cfg["eq_gains"]
+    if isinstance(old, list) and len(old) == 5 and all(
+            type(v) in (int, float) for v in old):
+        cfg["eq_gains"] = eq.convert_v11(old)
 
     for key, default in DEFAULTS.items():
         value = cfg[key]
         if key == "eq_gains":
-            valid = (isinstance(value, list) and len(value) == len(default)
-                     and all(type(v) in (int, float) and abs(v) <= 12 for v in value))
+            valid = eq.valid_gains(value)
+        elif key == "eq_presets":
+            valid = isinstance(value, dict) and all(
+                name.strip() and eq.valid_gains(v) for name, v in value.items())
         elif isinstance(default, (bool, str)):
             valid = isinstance(value, type(default))
         else:

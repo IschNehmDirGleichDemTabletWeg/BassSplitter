@@ -21,7 +21,7 @@ import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 import bass_splitter as engine
 import bass_splitter_eq as eq
@@ -43,6 +43,7 @@ CHECKS = (
 HINT = "Note: Above 0 dB a limiter kicks in when the bass gets too loud."
 
 MIN_WIDTH = 460
+MAX_NAME = 24        # characters in the name of an own preset
 TITLE_BAR = 30       # rough height, only used for centering
 
 START_DELAY = 30     # seconds, for "30s start delay"
@@ -309,10 +310,19 @@ class Window:
 
         self.eq_on = tk.BooleanVar(value=self.cfg["eq_on"])
         ttk.Checkbutton(box, text="On", variable=self.eq_on,
-                        command=self.eq_changed).grid(row=0, column=0, sticky="w")
-        self.eq_preset = ttk.Combobox(box, state="readonly", width=12,
-                                      values=[eq.CUSTOM] + list(eq.PRESETS))
-        self.eq_preset.grid(row=0, column=1, columnspan=4, sticky="e", pady=(0, 6))
+                        command=self.eq_changed).grid(row=0, column=0, columnspan=2,
+                                                      sticky="w")
+        row = ttk.Frame(box)
+        row.grid(row=0, column=2, columnspan=len(eq.BANDS) - 2, sticky="e",
+                 pady=(0, 6))
+        self.eq_preset = ttk.Combobox(row, state="readonly", width=16)
+        self.eq_preset.pack(side="left")
+        ttk.Button(row, text="Save", width=6, command=self.eq_save_dialog).pack(
+            side="left", padx=(6, 0))
+        self.eq_delete_button = ttk.Button(row, text="Delete", width=7,
+                                           command=self.eq_delete)
+        self.eq_delete_button.pack(side="left", padx=(6, 0))
+        self.eq_own_name = ""  # suggested by the next Save
         self.eq_preset.bind("<<ComboboxSelected>>", self.eq_preset_chosen)
 
         self.eq_scales = []
@@ -407,17 +417,26 @@ class Window:
 
     def eq_gains(self):
         """The values in use: those of the preset, or the own ones."""
-        return eq.PRESETS.get(self.cfg["eq_preset"], self.cfg["eq_gains"])
+        name = self.cfg["eq_preset"]
+        return eq.PRESETS.get(name) or self.cfg["eq_presets"].get(
+            name, self.cfg["eq_gains"])
 
     def eq_show(self):
         for label, gain in zip(self.eq_values, self.eq_gains()):
             label.configure(text="%+d" % gain if gain else "0")
+        own = self.cfg["eq_presets"]
+        names = [eq.CUSTOM] + list(eq.PRESETS) + sorted(own, key=str.lower)
         preset = self.cfg["eq_preset"]
-        self.eq_preset.set(preset if preset in eq.PRESETS else eq.CUSTOM)
+        self.eq_preset.configure(values=names)
+        self.eq_preset.set(preset if preset in names else eq.CUSTOM)
+        if preset in own:
+            self.eq_own_name = preset
+        self.eq_delete_button.configure(
+            state="normal" if preset in own else "disabled")
 
     def eq_moved(self, number, value):
         gain = int(round(float(value)))
-        if gain != self.eq_gains()[number]:
+        if gain != int(round(self.eq_gains()[number])):
             # Moving a slider always means: this is my own setting now
             gains = list(self.eq_gains())
             gains[number] = gain
@@ -427,10 +446,85 @@ class Window:
 
     def eq_preset_chosen(self, _event):
         self.eq_preset.selection_clear()
-        self.cfg["eq_preset"] = self.eq_preset.get()
+        self.eq_select(self.eq_preset.get())
+
+    def eq_select(self, name):
+        self.cfg["eq_preset"] = name
         for scale, gain in zip(self.eq_scales, self.eq_gains()):
             scale.set(gain)
         self.eq_changed()
+
+    def eq_save_dialog(self):
+        """Small window that asks for the name of the preset."""
+        dialog = tk.Toplevel(self.root)
+        dialog.withdraw()
+        dialog.title("Save preset")
+        dialog.resizable(False, False)
+        dialog.transient(self.root)
+        frame = ttk.Frame(dialog, padding=14)
+        frame.pack()
+        ttk.Label(frame, text="Name:").grid(row=0, column=0, padx=(0, 8))
+        entry = ttk.Entry(frame, width=28)
+        entry.insert(0, self.eq_own_name)
+        entry.select_range(0, "end")
+        entry.grid(row=0, column=1, columnspan=2)
+        problem = ttk.Label(frame, text="", wraplength=260)
+        problem.grid(row=1, column=0, columnspan=3, sticky="w", pady=6)
+
+        def ok(_event=None):
+            text = self.eq_save(entry.get(), dialog)
+            if text:
+                problem.configure(text=text)
+                entry.focus_set()
+            elif text is None:
+                dialog.destroy()
+
+        ttk.Button(frame, text="OK", command=ok).grid(row=2, column=1, sticky="e")
+        ttk.Button(frame, text="Cancel", command=dialog.destroy).grid(
+            row=2, column=2, sticky="e", padx=(6, 0))
+        dialog.bind("<Return>", ok)
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+
+        dialog.update_idletasks()
+        left = self.root.winfo_rootx() + (
+            self.root.winfo_width() - dialog.winfo_reqwidth()) // 2
+        top = self.root.winfo_rooty() + (
+            self.root.winfo_height() - dialog.winfo_reqheight()) // 2
+        dialog.geometry("+%d+%d" % (max(0, left), max(0, top)))
+        dialog.deiconify()
+        dialog.wait_visibility()
+        dialog.grab_set()
+        entry.focus_set()
+        return dialog
+
+    def eq_save(self, name, dialog):
+        """Return None if saved, a text if the name is wrong, "" if refused."""
+        name = " ".join(name.split())
+        if not name:
+            return "Please enter a name."
+        if len(name) > MAX_NAME:
+            return "Please use up to %d characters." % MAX_NAME
+        if name.lower() in [n.lower() for n in [eq.CUSTOM, *eq.PRESETS]]:
+            return "%s is built in, please choose another name." % name
+        own = self.cfg["eq_presets"]
+        same = [n for n in own if n.lower() == name.lower()]
+        if same and not messagebox.askyesno(
+                "Save preset", "Overwrite the preset %s?" % same[0], parent=dialog):
+            return ""
+        gains = list(self.eq_gains())
+        for old in same:
+            del own[old]
+        own[name] = gains
+        self.eq_select(name)
+        return None
+
+    def eq_delete(self):
+        name = self.cfg["eq_preset"]
+        if name in self.cfg["eq_presets"] and messagebox.askyesno(
+                "Delete preset", "Delete the preset %s?" % name, parent=self.root):
+            del self.cfg["eq_presets"][name]
+            self.eq_own_name = ""
+            self.eq_select(eq.CUSTOM)
 
     def eq_changed(self):
         self.cfg["eq_on"] = self.eq_on.get()

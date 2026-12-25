@@ -1,4 +1,4 @@
-"""Simple 5 band equalizer for BassSplitter, done by Equalizer APO.
+"""Simple 12 band equalizer for BassSplitter, done by Equalizer APO.
 
 BassSplitter only listens to HIGH and cannot change its sound. Equalizer APO
 can: it runs inside the Windows audio service and reads its settings from text
@@ -13,22 +13,19 @@ from pathlib import Path
 
 import numpy as np
 
-# label, filter type, frequency, Q
-# The shelves are moved inwards, so that they do most of their work at the label
+# label, frequency
 BANDS = (
-    ("100", "LSC", 150, 0.7),
-    ("250", "PK", 300, 1.0),
-    ("1k", "PK", 1000, 1.0),
-    ("3.5k", "PK", 3500, 1.0),
-    ("10k", "HSC", 7000, 0.7),
+    ("31", 31), ("63", 63), ("90", 90), ("125", 125), ("250", 250), ("500", 500),
+    ("800", 800), ("1k", 1000), ("2k", 2000), ("4k", 4000), ("8k", 8000),
+    ("16k", 16000),
 )
 MAX_GAIN = 12
 
 CUSTOM = "Custom"     # the own setting, kept while a preset is used
 PRESETS = {
-    "Speech": [-6, -2, 1, 4, 1],
-    "Music": [2, 0, -1, 1, 2],
-    "Film": [3, 0, 0, 3, 1],
+    "Speech": [-12, -12, -8, -5, -3, -1, -2, 1, 4, 4, 0, -2],
+    "Music": [2, 2, 2, 1, 0, -1, -1, -1, 0, 1, 2, 2],
+    "Film": [3, 3, 3, 2, 0, 0, 0, 0, 2, 3, 1, 1],
 }
 
 FILE_NAME = "bass_splitter.txt"
@@ -49,31 +46,16 @@ def apo_folder():
     return folder if folder.is_dir() else None
 
 
-def response_db(gains, rate=48000):
-    """Frequency response of all bands together (formulas: RBJ cookbook)."""
-    freqs = np.geomspace(20, 20000, 400)
-    z = np.exp(-2j * np.pi * freqs / rate)
-    total = np.zeros(len(freqs))
-    for gain, (_label, kind, freq, q) in zip(gains, BANDS):
-        a = 10.0 ** (gain / 40.0)
-        w = 2 * np.pi * freq / rate
-        cos, alpha = np.cos(w), np.sin(w) / (2 * q)
-        if kind == "PK":
-            top = (1 + alpha * a, -2 * cos, 1 - alpha * a)
-            bottom = (1 + alpha / a, -2 * cos, 1 - alpha / a)
-        else:
-            s = 1 if kind == "LSC" else -1
-            root = 2 * np.sqrt(a) * alpha
-            top = (a * ((a + 1) - s * (a - 1) * cos + root),
-                   s * 2 * a * ((a - 1) - s * (a + 1) * cos),
-                   a * ((a + 1) - s * (a - 1) * cos - root))
-            bottom = ((a + 1) + s * (a - 1) * cos + root,
-                      -s * 2 * ((a - 1) + s * (a + 1) * cos),
-                      (a + 1) + s * (a - 1) * cos - root)
-        h = (top[0] + top[1] * z + top[2] * z * z) / (
-            bottom[0] + bottom[1] * z + bottom[2] * z * z)
-        total += 20 * np.log10(np.abs(h))
-    return freqs, total
+def valid_gains(value):
+    return (isinstance(value, list) and len(value) == len(BANDS)
+            and all(type(v) in (int, float) and abs(v) <= MAX_GAIN for v in value))
+
+
+def convert_v11(gains):
+    """BassSplitter 1.1 had 5 bands: read the new ones from the old curve."""
+    old = np.log([100, 250, 1000, 3500, 10000])
+    new = np.log([freq for _label, freq in BANDS])
+    return [int(round(g)) for g in np.interp(new, old, gains)]
 
 
 def device_pattern(device_id, name):
@@ -89,14 +71,11 @@ def device_pattern(device_id, name):
 def file_text(on, gains, device_id, name):
     lines = ["# Written by BassSplitter, changes made here get lost"]
     if on and device_id and any(gains):
-        # Turn everything down by the highest boost, so that nothing clips
-        loudest = max(0.0, response_db(gains)[1].max())
         lines.append("Device: " + device_pattern(device_id, name))
-        lines.append("Preamp: %.1f dB" % (0.0 - np.ceil(loudest * 10) / 10))
-        for gain, (_label, kind, freq, q) in zip(gains, BANDS):
-            if gain:
-                lines.append("Filter: ON %s Fc %d Hz Gain %.1f dB Q %.2f"
-                             % (kind, freq, gain, q))
+        # Turn everything down by the highest boost, so that nothing clips
+        lines.append("Preamp: %.1f dB" % (0.0 - max(0, *gains)))
+        lines.append("GraphicEQ: " + "; ".join(
+            "%d %.1f" % (freq, gain) for gain, (_label, freq) in zip(gains, BANDS)))
         lines.append("Device: all")
     return "\r\n".join(lines) + "\r\n"
 

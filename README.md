@@ -24,7 +24,7 @@ Apps --> HIGH device (soundbar, full sound, untouched)
 - Cutoff, level and delay can be changed while music is playing
 - 24 dB/octave low-pass (Linkwitz-Riley)
 - Up to 10 dB of extra gain with a limiter against clipping
-- Optional 5 band equalizer with presets (needs Equalizer APO, Windows only)
+- Optional 12 band graphic equalizer with your own presets (needs Equalizer APO, Windows only)
 - Soft start: the bass fades in from -30 dB within 2 seconds
 - Keeps LOW in step with HIGH and catches up after short hiccups
 - Reconnects by itself when a device disappears and comes back
@@ -104,8 +104,11 @@ virtual sound card is needed.
    restart Windows. Do not tick the LOW device.
 2. Start BassSplitter, tick **On** and choose a preset or move the sliders.
 
+- Bands: 31, 63, 90, 125, 250, 500, 800, 1k, 2k, 4k, 8k and 16k Hz, +/- 12 dB.
 - Presets: Speech, Music and Film. As soon as you move a slider, the setting
   becomes **Custom**. It is saved and comes back whenever you choose Custom.
+- **Save** stores the current sliders under a name of your choice, **Delete**
+  removes the chosen preset. The built-in presets cannot be changed.
 - Boosts turn the whole signal down a little, so that nothing clips.
 - The equalizer also changes the bass on LOW, because BassSplitter hears HIGH
   after Equalizer APO.
@@ -141,8 +144,8 @@ something in the window. These settings can only be changed in the file:
 | `samplerate` | 48000 | Sample rate in Hz |
 | `blocksize` | 480 | Samples per processing step |
 
-The equalizer is stored as `eq_on`, `eq_preset` and `eq_gains` (your Custom
-values for 100, 250, 1k, 3.5k and 10k Hz in dB).
+The equalizer is stored as `eq_on`, `eq_preset`, `eq_gains` (your 12 Custom
+values in dB, from 31 Hz to 16 kHz) and `eq_presets` (your saved presets).
 
 `source` is the HIGH device and `target` the LOW device. A part of the device
 name is enough, as long as only one device matches.
@@ -172,6 +175,12 @@ python bass_splitter.py          run without a window, stop with Ctrl+C
   playback bug in the Windows part of exactly that version.
 
 ## Changelog
+
+### v1.2
+
+- New: 12 equalizer bands instead of 5, Custom settings are converted
+- New: save and delete your own equalizer presets
+- Better Speech preset
 
 ### v1.1
 
