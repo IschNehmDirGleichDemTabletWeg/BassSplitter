@@ -1,0 +1,5 @@
+soundcard==0.4.6
+numpy
+scipy
+pystray
+pillow

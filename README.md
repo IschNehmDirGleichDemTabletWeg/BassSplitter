@@ -1,0 +1,163 @@
+# BassSplitter
+
+Turn any second audio output into a subwoofer channel.
+
+BassSplitter listens to the device your computer is playing on, filters out
+everything above an adjustable cutoff frequency and sends the remaining bass to
+a second device. For example: a soundbar on the digital output, and a bass
+guitar amp on the headphone jack as subwoofer.
+
+It does not install a driver or a virtual sound card, and it does not change
+your default audio device.
+
+```
+Apps --> HIGH device (soundbar, full sound, untouched)
+             |
+             +--> loopback --> mono --> low-pass --> LOW device (subwoofer)
+```
+
+## Features
+
+- Two dropdowns: **HIGH** (main device) and **LOW** (subwoofer)
+- Cutoff, level and delay can be changed while music is playing
+- 24 dB/octave low-pass (Linkwitz-Riley)
+- Soft start: the bass fades in from -30 dB within 2 seconds
+- Keeps LOW in step with HIGH and catches up after short hiccups
+- Reconnects by itself when a device disappears and comes back
+- Always in the system tray, minimizing hides the window there
+- Optional autostart, all settings are saved automatically
+
+## Requirements
+
+- Windows 10 or later, or Linux with PulseAudio or PipeWire
+- Python 3 (not needed to run a finished `BassSplitter.exe`)
+- Two audio outputs that can play at the same time
+
+## Quick start (Windows)
+
+Download `BassSplitter.exe` from the
+[Releases](https://github.com/IschNehmDirGleichDemTabletWeg/BassSplitter/releases)
+page, put it in a folder of its own and start it. Windows may show a warning,
+because the file is not signed.
+
+Or run it with Python:
+
+```powershell
+pip install -r requirements.txt
+python bass_splitter_gui.py
+```
+
+Then:
+
+1. **Turn the subwoofer amp all the way down first.**
+2. **HIGH**: choose the device Windows is playing on.
+3. **LOW**: choose the output your subwoofer is connected to.
+4. Press **Start**, play some music and slowly turn up the amp.
+
+## Quick start (Linux)
+
+Example for Debian, Ubuntu and Mint:
+
+```bash
+sudo apt install python3-tk python3-venv
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python bass_splitter_gui.py
+```
+
+If your desktop has no system tray, the window minimizes to the taskbar as usual.
+
+## Build the .exe
+
+Double-click `build_exe.bat`. It creates its own Python environment and builds
+`dist\BassSplitter.exe`. Keep `config.json` in the same folder as the `.exe`.
+
+Close a running BassSplitter before you build again. Some virus scanners report
+false positives for programs packed with PyInstaller.
+
+## Controls
+
+| Control | Range | Meaning |
+|---|---|---|
+| Cutoff | 40 - 250 Hz | Everything above is removed from LOW |
+| Level | -40 - 0 dB | Volume of LOW |
+| Delay | 0 - 200 ms | Plays LOW later, if the bass arrives before HIGH |
+| Invert phase | on / off | Try both, keep the one with more bass at your seat |
+| Start minimized | on / off | Start hidden in the system tray |
+| Autostart devices | on / off | Start the sound together with the program |
+| 30s start delay | on / off | Wait 30 seconds before the autostart |
+
+If you change something while music is playing, stop and restart the music or
+video if HIGH and LOW are out of sync afterwards.
+
+## Start with Windows
+
+Tick **Start minimized** and **Autostart devices**, then run this in PowerShell
+(no admin rights needed, adjust the path):
+
+```powershell
+Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'BassSplitter' -Value '"C:\Tools\BassSplitter\BassSplitter.exe"'
+```
+
+To remove it again:
+
+```powershell
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'BassSplitter'
+```
+
+## config.json
+
+The included file is an example. BassSplitter updates it whenever you change
+something in the window. These settings can only be changed in the file:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `buffer_ms` | 30 | Safety buffer. Raise it if LOW crackles, lower it for less latency |
+| `reconnect_seconds` | 3 | Time between two attempts to reconnect |
+| `samplerate` | 48000 | Sample rate in Hz |
+| `blocksize` | 480 | Samples per processing step |
+
+`source` is the HIGH device and `target` the LOW device. A part of the device
+name is enough, as long as only one device matches.
+
+## Command line
+
+```
+python bass_splitter.py --list   show all output devices
+python bass_splitter.py --tone   play a 60 Hz test tone on LOW
+python bass_splitter.py          run without a window, stop with Ctrl+C
+```
+
+## Troubleshooting
+
+- **LOW is silent:** HIGH must be the device that is really playing. Also check
+  that the LOW output is enabled and plugged in.
+- **LOW crackles:** raise `buffer_ms` in `config.json`, for example to 50.
+- **The bass comes too late:** lower `buffer_ms`. LOW is always slightly behind,
+  because the sound has to be recorded first.
+- **The bass comes too early:** raise **Delay**.
+- **You can hear where the subwoofer is:** lower **Cutoff**.
+
+## Good to know
+
+- HIGH always keeps its full sound, BassSplitter does not remove the bass there.
+- Equalizers that cut the bass on HIGH may also reduce the bass on LOW.
+- `soundcard` is pinned to version 0.4.6, because BassSplitter works around a
+  playback bug in the Windows part of exactly that version.
+
+## Changelog
+
+### v1.0
+
+- First release
+
+## License
+
+[MIT](LICENSE). The icon was made by the author.
+
+BassSplitter uses these libraries, which are also part of the `.exe` and have
+their own licenses: [NumPy](https://github.com/numpy/numpy),
+[SciPy](https://github.com/scipy/scipy),
+[SoundCard](https://github.com/bastibe/SoundCard),
+[Pillow](https://github.com/python-pillow/Pillow) and
+[pystray](https://github.com/moses-palmer/pystray) (LGPL v3).

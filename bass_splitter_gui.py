@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""BassSplitter window: choose HIGH and LOW device, set cutoff, level, delay.
+
+HIGH is the device Windows / Linux already plays on. It is only listened to
+and keeps its full sound. LOW gets everything below the cutoff frequency.
+The icon is always in the system tray. Minimizing hides the window there,
+a click on the icon brings it back.
+"Start minimized" begins hidden in the tray, "Autostart devices" starts the
+sound by itself, on request 30 seconds later ("30s start delay").
+"""
+
+import base64
+import io
+import json
+import os
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+from pathlib import Path
+from tkinter import ttk
+
+import bass_splitter as engine
+
+# setting, label, minimum, maximum, unit
+SLIDERS = (
+    ("cutoff_hz", "Cutoff", 40, 250, "Hz"),
+    ("gain_db", "Level", -40, 0, "dB"),
+    ("delay_ms", "Delay", 0, 200, "ms"),
+)
+
+CHECKS = (
+    ("invert_phase", "Invert phase"),
+    ("start_minimized", "Start minimized"),
+    ("autostart_devices", "Autostart devices"),
+    ("start_delay_30s", "30s start delay"),
+)
+
+HINT = ("Note: If you change something while music is playing, please stop and "
+        "restart the music / video, otherwise HIGH and LOW may be out of sync.")
+
+MIN_WIDTH = 460
+TITLE_BAR = 30       # rough height, only used for centering
+
+START_DELAY = 30     # seconds, for "30s start delay"
+DEVICE_WAIT = 30     # seconds to wait for missing devices at autostart
+DEVICE_RETRY = 3     # seconds between two looks
+
+
+def config_path():
+    """config.json next to the script, or next to the .exe."""
+    here = sys.executable if getattr(sys, "frozen", False) else __file__
+    return Path(here).resolve().with_name("config.json")
+
+
+class AudioThread(threading.Thread):
+    """Owns everything that touches audio, so the window never blocks.
+
+    Windows audio (COM) also wants to be used from one thread only.
+    """
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.commands = queue.Queue()
+        self.events = queue.Queue()
+        self.current_stop = threading.Event()
+
+    def send(self, name, cfg=None):
+        """Stop the current command and queue the next one (window thread only)."""
+        self.current_stop.set()
+        self.current_stop = threading.Event()
+        self.commands.put((name, cfg, self.current_stop))
+
+    def run(self):
+        try:
+            sc = engine.load_backend()
+        except Exception as err:
+            self.events.put(("fatal", "Cannot start audio backend: %s" % err))
+            return
+        while True:
+            name, cfg, stop = self.commands.get()
+            if name == "quit":
+                return
+            try:
+                if name == "start":
+                    engine.run_forever(
+                        sc, cfg, stop,
+                        lambda text: self.events.put(("status", text)))
+                elif name == "list":
+                    default = sc.default_speaker().id
+                    found = [(s.id, s.name) for s in sc.all_speakers()]
+                    self.events.put(("devices", (default, found)))
+            except Exception as err:
+                if not stop.is_set():
+                    self.events.put(("stopped", "Error: %s" % err))
+
+
+def load_icon():
+    """bass_splitter.ico, from inside the .exe or from the script folder."""
+    from PIL import Image, ImageDraw
+    folder = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    try:
+        return Image.open(folder / "bass_splitter.ico").convert("RGBA")
+    except OSError:
+        # File missing: a plain blue dot is better than no program
+        image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        ImageDraw.Draw(image).ellipse((4, 4, 59, 59), fill=(168, 216, 255, 255))
+        return image
+
+
+class Tray:
+    """Icon in the system tray. Clicks end up as text in a queue."""
+
+    def __init__(self, image):
+        self.clicks = queue.Queue()
+        self.icon = None
+        try:
+            import pystray
+
+            def item(text, click, **options):
+                return pystray.MenuItem(
+                    text, lambda: self.clicks.put(click), **options)
+
+            self.icon = pystray.Icon(
+                "bass_splitter", image, "BassSplitter",
+                pystray.Menu(item("Show window", "show", default=True),
+                             item("Start / Stop", "toggle"),
+                             pystray.Menu.SEPARATOR,
+                             item("Quit", "quit")))
+            ready = threading.Event()
+            threading.Thread(target=self.icon.run, args=(lambda _i: ready.set(),),
+                             daemon=True).start()
+            if not ready.wait(3):
+                self.icon = None
+        except Exception as err:  # no tray on this desktop
+            print("No system tray: %s" % err)
+            self.icon = None
+
+    def show(self):
+        """Return False if there is no tray, the window must stay reachable."""
+        if not self.icon:
+            return False
+        try:
+            self.icon.visible = True
+            # Plain X11 desktops without a tray do not raise an error
+            if getattr(self.icon, "_systray_manager", self) is None:
+                self.icon.visible = False
+                return False
+            return True
+        except Exception:
+            return False
+
+    def close(self):
+        if self.icon:
+            self.icon.visible = False
+            self.icon.stop()
+
+
+class Window:
+    def __init__(self, root, path):
+        self.root = root
+        self.path = path
+        self.running = False
+        self.labels = {}      # text in the dropdown -> device id
+        self.names = {}       # device id -> device name
+        self.save_job = None
+        self.poll_job = None
+        self.status = tk.StringVar(value="Looking for audio devices ...")
+        self.cfg = self.read_config()
+        hidden = self.cfg["start_minimized"]
+        root.withdraw()  # stay invisible until the window is in place
+
+        # Autostart happens once after the program start, see auto_step()
+        self.auto = self.cfg["autostart_devices"]
+        self.auto_delayed = self.cfg["start_delay_30s"]
+        self.auto_from = time.monotonic() + (START_DELAY if self.auto_delayed else 0)
+        self.auto_retry = 0
+        self.listing = True
+
+        root.title("BassSplitter")
+        root.minsize(MIN_WIDTH, 0)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.build()
+        self.center()
+
+        image = load_icon()
+        self.icon_images = []
+        for size in (64, 48, 32, 16):
+            data = io.BytesIO()
+            image.resize((size, size), resample=1).save(data, "PNG")  # 1 = Lanczos
+            self.icon_images.append(
+                tk.PhotoImage(data=base64.b64encode(data.getvalue())))
+        root.iconphoto(True, *self.icon_images)
+        self.tray = Tray(image)
+        root.bind("<Unmap>", self.minimized)
+        has_tray = self.tray.show()  # the icon is always there
+        if not hidden:
+            root.deiconify()
+        elif not has_tray:
+            root.deiconify()  # a window must be shown once to be minimized
+            root.update_idletasks()
+            root.iconify()
+
+        self.audio = AudioThread()
+        self.audio.start()
+        self.audio.send("list")
+        self.poll()
+
+    # ---- settings ----
+
+    def read_config(self):
+        try:
+            cfg = engine.load_config(self.path)
+        except engine.ConfigError as err:
+            cfg = dict(engine.DEFAULTS)
+            if self.path.exists():
+                # Keep the broken file, the next save would overwrite it
+                backup = self.path.with_name("config.json.bak")
+                try:
+                    os.replace(self.path, backup)
+                except OSError:
+                    pass
+                self.config_problem = "%s (old file: config.json.bak)" % err
+                return cfg
+        self.config_problem = None
+        return cfg
+
+    def save_soon(self):
+        if self.save_job:
+            self.root.after_cancel(self.save_job)
+        self.save_job = self.root.after(500, self.save)
+
+    def save(self):
+        self.save_job = None
+        try:
+            temp = self.path.with_name("config.json.tmp")
+            temp.write_text(json.dumps(self.cfg, indent=2) + "\n", encoding="utf-8")
+            os.replace(temp, self.path)
+        except OSError as err:
+            self.status.set("Settings not saved: %s" % err)
+
+    # ---- window ----
+
+    def build(self):
+        frame = ttk.Frame(self.root, padding=14)
+        frame.pack(fill="both", expand=True)
+        frame.columnconfigure(1, weight=1)
+
+        self.boxes = {}
+        for row, (key, text) in enumerate((("source", "HIGH"), ("target", "LOW"))):
+            ttk.Label(frame, text=text).grid(row=row, column=0, sticky="w", pady=4)
+            box = ttk.Combobox(frame, state="readonly")
+            box.grid(row=row, column=1, columnspan=2, sticky="ew", padx=(10, 0))
+            box.bind("<<ComboboxSelected>>", lambda _e, k=key: self.device_chosen(k))
+            self.boxes[key] = box
+
+        for row, (key, text, low, high, unit) in enumerate(SLIDERS, start=2):
+            self.cfg[key] = int(round(min(max(self.cfg[key], low), high)))
+            ttk.Label(frame, text=text).grid(row=row, column=0, sticky="w", pady=6)
+            value = ttk.Label(frame, width=8, anchor="e")
+            value.grid(row=row, column=2)
+            scale = ttk.Scale(frame, from_=low, to=high)
+            scale.set(self.cfg[key])
+            scale.configure(command=lambda v, k=key, l=value, u=unit:
+                            self.slider_moved(k, v, l, u))
+            scale.grid(row=row, column=1, sticky="ew", padx=(10, 0))
+            value.configure(text="%d %s" % (self.cfg[key], unit))
+
+        checks = ttk.Frame(frame)
+        checks.grid(row=5, column=1, columnspan=2, sticky="w", padx=(10, 0), pady=4)
+        self.checks = {}
+        self.check_widgets = {}
+        for number, (key, text) in enumerate(CHECKS):
+            self.checks[key] = tk.BooleanVar(value=self.cfg[key])
+            widget = ttk.Checkbutton(checks, text=text, variable=self.checks[key],
+                                     command=self.checks_changed)
+            widget.grid(row=number // 2, column=number % 2, sticky="w",
+                        padx=(0, 24), pady=3)
+            self.check_widgets[key] = widget
+        self.update_delay_check()
+
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(10, 6))
+        self.start_button = ttk.Button(buttons, text="Start", command=self.toggle,
+                                       state="disabled")
+        self.start_button.pack(side="left")
+        self.refresh_button = ttk.Button(buttons, text="Refresh devices",
+                                         command=self.refresh, state="disabled")
+        self.refresh_button.pack(side="left", padx=8)
+
+        ttk.Label(frame, textvariable=self.status, wraplength=430,
+                  justify="left").grid(row=7, column=0, columnspan=3, sticky="w")
+        ttk.Separator(frame).grid(row=8, column=0, columnspan=3, sticky="ew",
+                                  pady=(10, 6))
+        ttk.Label(frame, text=HINT, wraplength=430, justify="left").grid(
+            row=9, column=0, columnspan=3, sticky="w")
+
+    def center(self):
+        """Put the window in the middle of the main screen."""
+        root = self.root
+        root.update_idletasks()
+        # Before the first display only the requested size is known
+        width = max(root.winfo_width(), root.winfo_reqwidth(), MIN_WIDTH)
+        height = max(root.winfo_height(), root.winfo_reqheight())
+        left = max(0, (root.winfo_screenwidth() - width) // 2)
+        top = max(0, (root.winfo_screenheight() - height) // 2 - TITLE_BAR // 2)
+        root.geometry("+%d+%d" % (left, top))
+
+    def slider_moved(self, key, value, label, unit):
+        number = int(round(float(value)))
+        label.configure(text="%d %s" % (number, unit))
+        if number != self.cfg[key]:
+            self.cfg[key] = number  # the audio thread reads this live
+            self.save_soon()
+
+    def checks_changed(self):
+        for key, variable in self.checks.items():
+            self.cfg[key] = variable.get()
+        if self.auto and not self.cfg["autostart_devices"]:
+            self.auto = False
+            self.status.set("Autostart cancelled.")
+        self.update_delay_check()
+        self.save_soon()
+
+    def update_delay_check(self):
+        # The delay only means something together with the autostart
+        on = self.cfg["autostart_devices"]
+        self.check_widgets["start_delay_30s"].configure(
+            state="normal" if on else "disabled")
+
+    def device_chosen(self, key):
+        self.boxes[key].selection_clear()
+        device = self.labels[self.boxes[key].get()]
+        name = self.names[device]
+        # The name is easier to read, the id is only needed for duplicates
+        unique = sum(name.lower() in n.lower() for n in self.names.values()) == 1
+        self.cfg[key] = name if unique else device
+        self.save_soon()
+        if self.running:
+            self.start()
+
+    def show_devices(self, default, found):
+        self.names = dict(found)
+        self.labels = {}
+        for device, name in found:
+            label, number = name, 2
+            while label in self.labels:
+                label, number = "%s (%d)" % (name, number), number + 1
+            self.labels[label] = device
+        by_id = {device: label for label, device in self.labels.items()}
+        for key, box in self.boxes.items():
+            box.configure(values=list(self.labels))
+            wanted = self.cfg[key]
+            hits = [d for d in self.names if d == wanted] or [
+                d for d, n in found if wanted and wanted.lower() in n.lower()]
+            if key == "source" and not wanted:
+                hits = [default]
+            if len(hits) == 1:
+                box.set(by_id[hits[0]])
+                if not wanted:
+                    self.device_chosen(key)
+            else:
+                box.set("")
+        self.status.set(self.config_problem or "Ready.")
+        self.config_problem = None
+        self.set_running(False)
+
+    # ---- autostart ----
+
+    def auto_step(self):
+        """Called again and again by poll() until the sound runs or fails."""
+        if not self.auto or self.listing:
+            return
+        now = time.monotonic()
+        if now < self.auto_from:
+            self.status.set("Autostart in %d s ..." % (self.auto_from - now + 1))
+            return
+        if self.auto_delayed:
+            self.auto_delayed = False
+            self.refresh()  # the list is old by now
+            return
+        found = all(box.get() for box in self.boxes.values())
+        chosen = all(self.cfg[key] for key in self.boxes)
+        if found or not chosen or now > self.auto_from + DEVICE_WAIT:
+            self.auto = False
+            self.start()
+            if not self.running:
+                self.restore()  # could not start, show why
+        elif now > self.auto_retry:
+            self.auto_retry = now + DEVICE_RETRY
+            self.refresh()
+        else:
+            self.status.set("Waiting for audio devices ...")
+
+    # ---- start and stop ----
+
+    def set_running(self, running):
+        self.running = running
+        self.start_button.configure(text="Stop" if running else "Start",
+                                    state="normal")
+        self.refresh_button.configure(state="disabled" if running else "normal")
+
+    def refresh(self):
+        self.status.set("Looking for audio devices ...")
+        self.start_button.configure(state="disabled")
+        self.refresh_button.configure(state="disabled")
+        self.listing = True
+        self.audio.send("list")
+
+    def start(self):
+        chosen = [self.labels.get(box.get()) for box in self.boxes.values()]
+        problem = None
+        if None in chosen:
+            problem = "Please choose a HIGH and a LOW device."
+            lost = [self.cfg[k] for k, box in self.boxes.items()
+                    if self.cfg[k] and not box.get()]
+            if lost:
+                problem += " Not available: %s" % ", ".join(lost)
+        elif chosen[0] == chosen[1]:
+            problem = "HIGH and LOW must be two different devices."
+        if problem:
+            self.audio.send("stop")
+            self.set_running(False)
+            self.status.set(problem)
+            return
+        self.set_running(True)
+        self.status.set("Starting ...")
+        self.audio.send("start", self.cfg)
+
+    def toggle(self):
+        self.auto = False
+        if self.running:
+            self.audio.send("stop")
+            self.set_running(False)
+            self.status.set("Stopped.")
+        else:
+            self.start()
+
+    # ---- system tray ----
+
+    def minimized(self, event):
+        if (event.widget is self.root and self.root.state() == "iconic"
+                and self.tray.show()):
+            self.root.withdraw()
+
+    def restore(self):
+        if self.root.state() != "normal":
+            self.center()
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def tray_clicked(self, click):
+        if click == "show":
+            self.restore()
+        elif click == "quit":
+            self.close()
+        elif click == "toggle" and self.labels:
+            self.toggle()
+            if not self.running and self.status.get() != "Stopped.":
+                self.restore()  # could not start, show why
+
+    # ---- events from the other threads ----
+
+    def poll(self):
+        while not self.tray.clicks.empty():
+            click = self.tray.clicks.get()
+            self.tray_clicked(click)
+            if click == "quit":
+                return
+        while True:
+            try:
+                kind, data = self.audio.events.get_nowait()
+            except queue.Empty:
+                break
+            if kind in ("devices", "stopped"):
+                self.listing = False
+            if kind == "devices":
+                self.show_devices(*data)
+            elif kind == "status" and self.running:
+                self.status.set(data)
+            elif kind == "stopped":
+                self.set_running(False)
+                self.status.set(data)
+                if not self.auto:
+                    self.restore()
+            elif kind == "fatal":
+                self.auto = False
+                self.status.set(data)
+                self.restore()
+        self.auto_step()
+        self.poll_job = self.root.after(100, self.poll)
+
+    def close(self):
+        if self.poll_job:
+            self.root.after_cancel(self.poll_job)
+        if self.save_job:
+            self.root.after_cancel(self.save_job)
+            self.save()
+        self.audio.send("quit")
+        self.audio.join(timeout=2)
+        self.tray.close()
+        self.root.destroy()
+
+
+def main():
+    if sys.platform == "win32":
+        try:  # sharp text on scaled displays
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except (AttributeError, OSError):
+            pass
+    root = tk.Tk()
+    Window(root, config_path())
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

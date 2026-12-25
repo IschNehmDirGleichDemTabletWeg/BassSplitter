@@ -1,0 +1,15 @@
+# Build output
+/dist/
+/build/
+/.build-venv/
+*.spec
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Written by BassSplitter
+config.json.bak
+config.json.tmp

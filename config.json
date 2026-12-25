@@ -1,0 +1,15 @@
+{
+  "source": "Realtek Digital Output",
+  "target": "BACK Panel Surround 3.5",
+  "cutoff_hz": 100,
+  "gain_db": -12,
+  "delay_ms": 0,
+  "invert_phase": false,
+  "samplerate": 48000,
+  "blocksize": 480,
+  "buffer_ms": 30,
+  "reconnect_seconds": 3,
+  "start_minimized": false,
+  "autostart_devices": false,
+  "start_delay_30s": false
+}
