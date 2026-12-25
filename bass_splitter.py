@@ -44,6 +44,7 @@ DEFAULTS = {
     "eq_preset": "Flat",
     "eq_gains": [0] * len(eq.BANDS),
     "eq_presets": {},
+    "stereo_width": 100,
 }
 
 SILENCE = 1e-6        # about -120 dB
@@ -306,6 +307,8 @@ def load_config(path):
         raise ConfigError("delay_ms must be between 0 and %d" % MAX_DELAY_MS)
     if not 5 <= cfg["buffer_ms"] <= 500:
         raise ConfigError("buffer_ms must be between 5 and 500")
+    if not 0 <= cfg["stereo_width"] <= eq.MAX_WIDTH:
+        raise ConfigError("stereo_width must be between 0 and %d" % eq.MAX_WIDTH)
     if cfg["reconnect_seconds"] <= 0:
         raise ConfigError("reconnect_seconds must be greater than 0")
     return cfg

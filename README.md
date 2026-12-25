@@ -25,6 +25,7 @@ Apps --> HIGH device (soundbar, full sound, untouched)
 - 24 dB/octave low-pass (Linkwitz-Riley)
 - Up to 10 dB of extra gain with a limiter against clipping
 - Optional 12 band graphic equalizer with your own presets (needs Equalizer APO, Windows only)
+- Optional stereo width control, from mono to extra wide (also Equalizer APO)
 - Soft start: the bass fades in from -30 dB within 2 seconds
 - Keeps LOW in step with HIGH and catches up after short hiccups
 - Reconnects by itself when a device disappears and comes back
@@ -109,6 +110,10 @@ virtual sound card is needed.
   becomes **Custom**. It is saved and comes back whenever you choose Custom.
 - **Save** stores the current sliders under a name of your choice, **Delete**
   removes the chosen preset. The built-in presets cannot be changed.
+- **Stereo width** changes the difference between left and right: 0 % is mono,
+  100 % is unchanged, 200 % is very wide. It works while **On** is ticked and is not
+  part of the presets. Mono sources do not change, and LOW is not affected. Above
+  100 %, sounds far to one side get louder (3.5 dB at 200 %).
 - The sliders do exactly what they show. Nothing is turned down automatically, so
   large boosts can clip with loud music.
 - The equalizer also changes the bass on LOW, because BassSplitter hears HIGH
@@ -137,7 +142,8 @@ These do not change the sound:
 - A faulty `config.json` is renamed to `config.json.bak`, and BassSplitter starts
   with default settings.
 
-HIGH is only changed by the equalizer, and only by what the sliders show.
+HIGH is only changed by the equalizer and the stereo width, and only by what the
+sliders show.
 
 ## Start with Windows
 
@@ -167,7 +173,8 @@ something in the window. These settings can only be changed in the file:
 | `blocksize` | 480 | Samples per processing step |
 
 The equalizer is stored as `eq_on`, `eq_preset`, `eq_gains` (your 12 Custom
-values in dB, from 31 Hz to 16 kHz) and `eq_presets` (your saved presets).
+values in dB, from 31 Hz to 16 kHz) and `eq_presets` (your saved presets). `stereo_width`
+is in percent.
 
 `source` is the HIGH device and `target` the LOW device. A part of the device
 name is enough, as long as only one device matches.
@@ -197,6 +204,10 @@ python bass_splitter.py          run without a window, stop with Ctrl+C
   playback bug in the Windows part of exactly that version.
 
 ## Changelog
+
+### v1.3
+
+- New: stereo width control, from mono to extra wide (needs Equalizer APO, Windows only)
 
 ### v1.2.1
 

@@ -339,6 +339,18 @@ class Window:
             ttk.Label(box, text=band[0], anchor="center").grid(row=3, column=number)
             self.eq_scales.append(scale)
             self.eq_values.append(value)
+
+        row = ttk.Frame(box)
+        row.grid(row=4, column=0, columnspan=len(eq.BANDS), sticky="ew",
+                 pady=(12, 0))
+        ttk.Label(row, text="Stereo width").pack(side="left")
+        self.width_value = ttk.Label(row, width=7, anchor="e")
+        self.width_value.pack(side="right")
+        scale = ttk.Scale(row, from_=0, to=eq.MAX_WIDTH)
+        scale.set(self.cfg["stereo_width"])
+        scale.configure(command=self.width_moved)
+        scale.pack(side="left", fill="x", expand=True, padx=(10, 0))
+        self.width_scale = scale
         self.eq_show()
 
     def center(self):
@@ -424,6 +436,7 @@ class Window:
     def eq_show(self):
         for label, gain in zip(self.eq_values, self.eq_gains()):
             label.configure(text="%+d" % gain if gain else "0")
+        self.width_value.configure(text="%d %%" % self.cfg["stereo_width"])
         own = self.cfg["eq_presets"]
         names = list(eq.PRESETS) + [eq.CUSTOM] + sorted(own, key=str.lower)
         preset = self.cfg["eq_preset"]
@@ -442,6 +455,12 @@ class Window:
             gains[number] = gain
             self.cfg["eq_gains"] = gains
             self.cfg["eq_preset"] = eq.CUSTOM
+            self.eq_changed()
+
+    def width_moved(self, value):
+        width = 5 * int(round(float(value) / 5))  # steps of 5, so 100 is easy to hit
+        if width != self.cfg["stereo_width"]:
+            self.cfg["stereo_width"] = width
             self.eq_changed()
 
     def eq_preset_chosen(self, _event):
@@ -542,7 +561,7 @@ class Window:
         device = self.labels.get(self.boxes["source"].get())
         try:
             eq.apply(self.eq_folder, self.cfg["eq_on"] if on is None else on,
-                     self.eq_gains(), device, self.names.get(device, ""))
+                     self.eq_gains(), self.cfg["stereo_width"], device, self.names.get(device, ""))
         except OSError as err:
             self.status.set("Equalizer APO settings not written: %s" % err)
 

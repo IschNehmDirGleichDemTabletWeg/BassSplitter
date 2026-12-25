@@ -20,6 +20,7 @@ BANDS = (
     ("16k", 16000),
 )
 MAX_GAIN = 12
+MAX_WIDTH = 200      # percent, 100 = unchanged, 0 = mono
 
 CUSTOM = "Custom"     # the own setting, kept while a preset is used
 PRESETS = {
@@ -69,12 +70,28 @@ def device_pattern(device_id, name):
     return "; ".join(patterns)
 
 
-def file_text(on, gains, device_id, name):
+def width_lines(percent):
+    """Stereo width: the middle (L+R) stays, the sides (L-R) get the factor.
+
+    The second line runs after the first one and only finds the new L, so its
+    factors are chosen to undo that.
+    """
+    width = percent / 100.0
+    own, other = (1 + width) / 2, (1 - width) / 2
+    return ["Copy: L=%.5f*L+%.5f*R" % (own, other),
+            "Copy: R=%.5f*R+%.5f*L" % (own - other * other / own, other / own)]
+
+
+def file_text(on, gains, width, device_id, name):
     lines = ["# Written by BassSplitter, changes made here get lost"]
-    if on and device_id and any(gains):
+    if on and device_id and (any(gains) or width != 100):
         lines.append("Device: " + device_pattern(device_id, name))
-        lines.append("GraphicEQ: " + "; ".join(
-            "%d %.1f" % (freq, gain) for gain, (_label, freq) in zip(gains, BANDS)))
+        if any(gains):
+            lines.append("GraphicEQ: " + "; ".join(
+                "%d %.1f" % (freq, gain)
+                for gain, (_label, freq) in zip(gains, BANDS)))
+        if width != 100:
+            lines += width_lines(width)
         lines.append("Device: all")
     return "\r\n".join(lines) + "\r\n"
 
@@ -91,9 +108,9 @@ def write(path, data):
             time.sleep(0.05)
 
 
-def apply(folder, on, gains, device_id, name):
+def apply(folder, on, gains, width, device_id, name):
     """Write the settings. Raises OSError if the folder is write protected."""
-    data = file_text(on, gains, device_id, name).encode("utf-8")
+    data = file_text(on, gains, width, device_id, name).encode("utf-8")
     path = folder / FILE_NAME
     if not on and not path.exists():
         return  # equalizer never used: leave Equalizer APO alone
