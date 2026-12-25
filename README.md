@@ -1,6 +1,7 @@
 # BassSplitter
 
 Turn any second audio output into a subwoofer channel.
+
 <img width="462" height="396" alt="grafik" src="https://github.com/user-attachments/assets/1752c1e0-3c5e-4b8f-affa-7100c1a4c387" />
 
 BassSplitter listens to the device your computer is playing on, filters out
