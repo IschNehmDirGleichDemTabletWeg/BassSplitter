@@ -91,8 +91,12 @@ false positives for programs packed with PyInstaller.
 | Start minimized | on / off | Start hidden in the system tray |
 | Autostart devices | on / off | Start the sound together with the program |
 | 30s start delay | on / off | Wait 30 seconds before the autostart |
+| Close to systray | on / off | The X only hides the window, the sound keeps running. To quit, right-click the tray icon and choose Quit |
 
 Above 0 dB a limiter kicks in on loud bass, so the output never clips.
+
+Click a slider and fine-tune it with the keyboard: up and right raise the value,
+down and left lower it, in bigger steps together with Ctrl.
 
 ## Equalizer (optional, Windows only)
 
@@ -204,6 +208,14 @@ python bass_splitter.py          run without a window, stop with Ctrl+C
   playback bug in the Windows part of exactly that version.
 
 ## Changelog
+
+### v1.4
+
+- New: "Close to systray", the X hides the window instead of quitting
+- New: a slider gets the keyboard focus as soon as you touch it
+- Changed: the preset list is always sorted from A to Z
+- Fixed: the up key lowered the sliders instead of raising them
+- Fixed: every key press now moves the stereo width by 5 %
 
 ### v1.3
 

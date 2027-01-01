@@ -4,7 +4,7 @@
 HIGH is the device Windows / Linux already plays on. It is only listened to
 and keeps its full sound. LOW gets everything below the cutoff frequency.
 The icon is always in the system tray. Minimizing hides the window there,
-a click on the icon brings it back.
+a click on the icon brings it back. With "Close to systray" the X does the same.
 The equalizer is only there if Equalizer APO is installed.
 "Start minimized" begins hidden in the tray, "Autostart devices" starts the
 sound by itself, on request 30 seconds later ("30s start delay").
@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import unicodedata
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -38,6 +39,7 @@ CHECKS = (
     ("start_minimized", "Start minimized"),
     ("autostart_devices", "Autostart devices"),
     ("start_delay_30s", "30s start delay"),
+    ("close_to_tray", "Close to systray"),
 )
 
 HINT = "Note: Above 0 dB a limiter kicks in when the bass gets too loud."
@@ -97,6 +99,29 @@ class AudioThread(threading.Thread):
             except Exception as err:
                 if not stop.is_set():
                     self.events.put(("stopped", "Error: %s" % err))
+
+
+def sort_key(name):
+    """A-Z without regard to case, umlauts next to their plain letters."""
+    return unicodedata.normalize("NFKD", name).casefold()
+
+
+def easy_scale(scale, step=1):
+    """Focus on click, and arrow keys that go up when you press up."""
+    def move(delta):
+        low, high = sorted((float(scale.cget("from")), float(scale.cget("to"))))
+        value = step * round(float(scale.get()) / step) + delta
+        scale.set(min(max(value, low), high))
+        return "break"  # Tk itself would move down when you press up
+
+    for event, delta in (
+            ("<<PrevLine>>", step), ("<<NextLine>>", -step),    # up, down
+            ("<<PrevChar>>", -step), ("<<NextChar>>", step),    # left, right
+            ("<<PrevPara>>", 10), ("<<NextPara>>", -10),        # Ctrl + up, down
+            ("<<PrevWord>>", -10), ("<<NextWord>>", 10)):       # Ctrl + left, right
+        scale.bind(event, lambda _event, d=delta: move(d))
+    for button in ("<Button-1>", "<Button-2>", "<Button-3>"):
+        scale.bind(button, lambda _event: scale.focus_set(), add="+")
 
 
 def load_icon():
@@ -185,7 +210,7 @@ class Window:
 
         root.title("BassSplitter")
         root.minsize(MIN_WIDTH, 0)
-        root.protocol("WM_DELETE_WINDOW", self.close)
+        root.protocol("WM_DELETE_WINDOW", self.x_clicked)
         self.build()
         self.center()
 
@@ -269,6 +294,7 @@ class Window:
             scale.set(self.cfg[key])
             scale.configure(command=lambda v, k=key, l=value, u=unit:
                             self.slider_moved(k, v, l, u))
+            easy_scale(scale)
             scale.grid(row=row, column=1, sticky="ew", padx=(10, 0))
             value.configure(text="%d %s" % (self.cfg[key], unit))
 
@@ -335,6 +361,7 @@ class Window:
                               from_=eq.MAX_GAIN, to=-eq.MAX_GAIN)
             scale.set(self.eq_gains()[number])
             scale.configure(command=lambda v, n=number: self.eq_moved(n, v))
+            easy_scale(scale)
             scale.grid(row=2, column=number)
             ttk.Label(box, text=band[0], anchor="center").grid(row=3, column=number)
             self.eq_scales.append(scale)
@@ -349,6 +376,7 @@ class Window:
         scale = ttk.Scale(row, from_=0, to=eq.MAX_WIDTH)
         scale.set(self.cfg["stereo_width"])
         scale.configure(command=self.width_moved)
+        easy_scale(scale, step=5)
         scale.pack(side="left", fill="x", expand=True, padx=(10, 0))
         self.width_scale = scale
         self.eq_show()
@@ -438,7 +466,7 @@ class Window:
             label.configure(text="%+d" % gain if gain else "0")
         self.width_value.configure(text="%d %%" % self.cfg["stereo_width"])
         own = self.cfg["eq_presets"]
-        names = list(eq.PRESETS) + [eq.CUSTOM] + sorted(own, key=str.lower)
+        names = sorted([*eq.PRESETS, eq.CUSTOM, *own], key=sort_key)
         preset = self.cfg["eq_preset"]
         self.eq_preset.configure(values=names)
         self.eq_preset.set(preset if preset in names else eq.CUSTOM)
@@ -642,6 +670,12 @@ class Window:
         if (event.widget is self.root and self.root.state() == "iconic"
                 and self.tray.show()):
             self.root.withdraw()
+
+    def x_clicked(self):
+        if self.cfg["close_to_tray"] and self.tray.show():
+            self.root.withdraw()
+        else:
+            self.close()
 
     def restore(self):
         if self.root.state() != "normal":

@@ -38,6 +38,7 @@ DEFAULTS = {
     "buffer_ms": 30,
     "reconnect_seconds": 3,
     "start_minimized": False,
+    "close_to_tray": False,
     "autostart_devices": False,
     "start_delay_30s": False,
     "eq_on": False,
