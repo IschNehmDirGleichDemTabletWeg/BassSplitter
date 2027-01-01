@@ -341,7 +341,8 @@ class Window:
         row = ttk.Frame(box)
         row.grid(row=0, column=2, columnspan=len(eq.BANDS) - 2, sticky="e",
                  pady=(0, 6))
-        self.eq_preset = ttk.Combobox(row, state="readonly", width=16)
+        self.eq_preset = ttk.Combobox(row, state="readonly", width=16,
+                                      postcommand=self.eq_list_opened)
         self.eq_preset.pack(side="left")
         ttk.Button(row, text="Save", width=6, command=self.eq_save_dialog).pack(
             side="left", padx=(6, 0))
@@ -349,6 +350,7 @@ class Window:
                                            command=self.eq_delete)
         self.eq_delete_button.pack(side="left", padx=(6, 0))
         self.eq_own_name = ""  # suggested by the next Save
+        self.eq_bind_keys()
         self.eq_preset.bind("<<ComboboxSelected>>", self.eq_preset_chosen)
 
         self.eq_scales = []
@@ -494,6 +496,77 @@ class Window:
     def eq_preset_chosen(self, _event):
         self.eq_preset.selection_clear()
         self.eq_select(self.eq_preset.get())
+        self.eq_preset.focus_set()
+
+    def eq_bind_keys(self):
+        """Arrow keys and first letters choose a preset, list open or closed."""
+        box, call = self.eq_preset, self.root.tk.call
+        box.bind("<Up>", lambda _event: self.eq_step(-1))
+        box.bind("<Down>", lambda _event: self.eq_step(1))
+        box.bind("<Alt-Down>", lambda _event: call("ttk::combobox::Post", box)
+                 or "break")
+        box.bind("<Key>", lambda event: self.eq_letter(event.char))
+
+        # The open list is a Tk window of its own that tkinter does not know.
+        # If a future Tk builds it differently, only the closed list has keys
+        self.eq_list = None
+        try:
+            path = "%s.f.l" % call("ttk::combobox::PopdownWindow", box)
+            if not int(call("winfo", "exists", path)):
+                return
+        except tk.TclError:
+            return
+        self.eq_list = path
+        step = self.root.register(lambda way: self.eq_step(int(way)))
+        letter = self.root.register(lambda char: self.eq_letter(char) or "")
+        undo = self.root.register(lambda: self.eq_select(self.eq_before))
+        call("bind", self.eq_list, "<Up>", step + " -1; break")
+        call("bind", self.eq_list, "<Down>", step + " 1; break")
+        call("bind", self.eq_list, "<Key>",
+             "if {[%s %%A] eq {break}} break" % letter)
+        call("bind", self.eq_list, "<Escape>", undo)  # Tk then closes the list
+
+    def eq_list_opened(self):
+        self.eq_before = self.cfg["eq_preset"]
+
+    def eq_is_open(self):
+        return bool(self.eq_list) and bool(
+            int(self.root.tk.call("winfo", "ismapped", self.eq_list)))
+
+    def eq_position(self):
+        """Index of the marked preset. In the open list the mouse moves it too."""
+        if self.eq_is_open():
+            marked = self.root.tk.call(self.eq_list, "curselection")
+            if marked:
+                return int(marked[0] if isinstance(marked, tuple) else marked)
+        return self.eq_preset.current()
+
+    def eq_go_to(self, index):
+        if self.eq_is_open():
+            call = self.root.tk.call
+            call(self.eq_list, "selection", "clear", 0, "end")
+            call(self.eq_list, "selection", "set", index)
+            call(self.eq_list, "activate", index)
+            call(self.eq_list, "see", index)
+        self.eq_select(self.eq_preset.cget("values")[index])
+
+    def eq_step(self, way):
+        index = self.eq_position() + way
+        if 0 <= index < len(self.eq_preset.cget("values")):
+            self.eq_go_to(index)
+        return "break"
+
+    def eq_letter(self, char):
+        """Jump to the next preset with this first letter, round and round."""
+        if not char or not char.isprintable() or not char.strip():
+            return None
+        names = self.eq_preset.cget("values")
+        start = self.eq_position() + 1
+        for index in [*range(start, len(names)), *range(start)]:
+            if sort_key(names[index])[0] == sort_key(char)[0]:
+                self.eq_go_to(index)
+                break
+        return "break"
 
     def eq_select(self, name):
         self.cfg["eq_preset"] = name

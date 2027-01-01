@@ -114,6 +114,9 @@ virtual sound card is needed.
   becomes **Custom**. It is saved and comes back whenever you choose Custom.
 - **Save** stores the current sliders under a name of your choice, **Delete**
   removes the chosen preset. The built-in presets cannot be changed.
+- Click the preset list and use the keyboard: up and down choose the next preset, a
+  letter jumps to the presets that begin with it. You hear every preset at once. In
+  the open list, Enter keeps the choice and Esc goes back.
 - **Stereo width** changes the difference between left and right: 0 % is mono,
   100 % is unchanged, 200 % is very wide. It works while **On** is ticked and is not
   part of the presets. Mono sources do not change, and LOW is not affected. Above
@@ -213,6 +216,7 @@ python bass_splitter.py          run without a window, stop with Ctrl+C
 
 - New: "Close to systray", the X hides the window instead of quitting
 - New: a slider gets the keyboard focus as soon as you touch it
+- New: choose presets with the arrow keys or their first letter
 - Changed: the preset list is always sorted from A to Z
 - Fixed: the up key lowered the sliders instead of raising them
 - Fixed: every key press now moves the stereo width by 5 %
